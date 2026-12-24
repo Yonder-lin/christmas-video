@@ -1,33 +1,432 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#050914">
-  <title>给雯宝的圣诞祝福</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #050914; color: #e5efff; font-family: system-ui, sans-serif; }
-    main { min-height: 100svh; display: grid; place-content: center; gap: 20px; padding: 20px; }
-    video { display: block; width: min(100%, 1280px); max-height: 82svh; margin: auto; background: #050914; border-radius: 12px; }
-    p { text-align: center; margin: 0; font-size: 14px; color: #a8b8cf; }
-    #error { max-width: 600px; margin: auto; color: #ffcea9; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#030a19">
+<title>给雯宝的圣诞祝福 · Yonder</title>
+<meta name="description" content="极光下，一颗星星点亮银白粒子圣诞树。祝愿雯宝万事顺意。——Yonder">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#e5efff;font-family:"Segoe UI","Microsoft YaHei",sans-serif}#scene{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,177.777778vh);height:min(100vh,56.25vw);isolation:isolate;background:#030916}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#ornaments{pointer-events:none}.tools{position:absolute;bottom:12px;left:20px;right:20px;display:flex;align-items:center;gap:8px;opacity:0;transition:opacity .25s;z-index:3}#scene:hover .tools,.tools:focus-within{opacity:1}button{border:1px solid #c2ddff30;border-radius:24px;background:#071225c9;color:#d8ebff;font:inherit;font-size:14px;cursor:pointer;padding:8px 13px;white-space:nowrap}button:hover{background:#203554e6;border-color:#c2ddff66}button:focus-visible,input:focus-visible{outline:2px solid #b8dfff;outline-offset:4px}#seek{flex:1;min-width:35px;accent-color:#d4eeff;cursor:pointer}#timecode{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #000}#message{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;background:#050d1e;padding:30px;z-index:5;font-size:18px;line-height:1.9}body.clean .tools{display:none}.tools [hidden]{display:none}@media(hover:none){.tools{opacity:.7}}@media(max-width:600px){.tools{bottom:5px;left:6px;right:6px;gap:4px}button{font-size:11px;padding:5px 7px}#save,#fullscreen{display:none}#timecode{font-size:10px}}
+</style>
 </head>
 <body>
-  <main>
-    <video id="video" controls playsinline loop preload="metadata" aria-label="给雯宝的圣诞树祝福视频">
-      <source src="video.mp4" type="video/mp4">
-      你的浏览器不支持播放视频。
-    </video>
-    <p>送给雯宝的圣诞祝福 · 点击播放，开启声音</p>
-    <p id="error" hidden>视频暂时无法加载，请稍后刷新。</p>
-  </main>
-  <script>
-    const video = document.getElementById('video');
-    const showError = () => { document.getElementById('error').hidden = false; };
-    video.addEventListener('error', showError);
-    video.querySelector('source').addEventListener('error', showError);
-  </script>
+<main id="scene" aria-label="极光夜空下，银蓝色粒子圣诞树缓缓旋转，螺旋灯带闪烁，雪花飘落。">
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="particles" aria-hidden="true"></canvas>
+<canvas id="ornaments" aria-hidden="true"></canvas>
+<nav class="tools" aria-label="动画控制">
+<button id="restart" type="button">重播</button>
+<button id="pause" type="button" aria-pressed="false">暂停</button>
+<input hidden id="seek" type="range" min="0" max="20.01" step="0.01" value="0" aria-label="动画时间轴，单位秒">
+<output hidden id="timecode">0:00 / 0:20</output>
+<button hidden id="save" type="button">保存画面</button>
+<button id="fullscreen" type="button">全屏</button>
+</nav>
+<div id="message" role="alert"></div>
+</main>
+<script>
+'use strict';
+// All geometry, lights, aurora and snow are generated here. No image, library or network request.
+(() => {
+const TAU=Math.PI*2, DURATION=20.01, $=id=>document.getElementById(id);
+const clamp=x=>Math.max(0,Math.min(1,x));
+const smooth=(a,b,t)=>{const p=clamp((t-a)/(b-a));return p*p*(3-2*p);};
+// Measured from the original 20.01-second clip: the scene is assembled over time.
+const BUILD_START=1.65, BUILD_END=7.35;
+const growthAt=t=>clamp((t-BUILD_START)/(BUILD_END-BUILD_START));
+const bornAt=h=>BUILD_START+(BUILD_END-BUILD_START)*h;
+const launchHop=t=>.70*smooth(1.65,1.95,t)*(1-smooth(2.2,3.1,t));
+function angleAtBirth(t){
+ if(t<2)return Math.PI/2+Math.PI/2*smooth(BUILD_START,1.95,t);
+ const initialTurn=t<3?.8*Math.pow(Math.sin(Math.PI*(t-2)),2):0;
+ return Math.PI+TAU*(t-2)+initialTurn+Math.max(0,t-3)*Math.PI*.25;
+}
+function track(t){const growth=growthAt(t);return {time:t,growth,phase:t<BUILD_START?'star':t<BUILD_END?'drawing':t<8.1?'settling':t<9.25?'decorating':'complete',ornaments:smooth(8.05,8.85,t),greeting:smooth(8.45,9.35,t)};}
+const sky=$('sky'), canvas=$('particles'), overlay=$('ornaments');
+const ctx=overlay.getContext('2d');
+const gl=canvas.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:true});
+const bg=sky.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+if(!gl||!bg){$('message').style.display='flex';$('message').textContent='浏览器的 WebGL 暂不可用，请在 Chrome 或 Edge 中开启图形加速后重新打开。';return;}
+const params=new URLSearchParams(location.search);
+let seed=20261225;
+const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+function program(context,vs,fs){
+ const shaders=[[context.VERTEX_SHADER,vs],[context.FRAGMENT_SHADER,fs]].map(([type,source])=>{
+  const s=context.createShader(type);context.shaderSource(s,source);context.compileShader(s);
+  if(!context.getShaderParameter(s,context.COMPILE_STATUS))throw new Error(context.getShaderInfoLog(s));return s;
+ });
+ const p=context.createProgram();shaders.forEach(s=>context.attachShader(p,s));context.linkProgram(p);
+ if(!context.getProgramParameter(p,context.LINK_STATUS))throw new Error(context.getProgramInfoLog(p));
+ shaders.forEach(s=>context.deleteShader(s));return p;
+}
+const skyProgram=program(bg,`
+attribute vec2 p;varying vec2 uv;
+void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}`,`
+precision highp float;
+varying vec2 uv;uniform float time;uniform vec2 size;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float ridge(float x,float scale,float phase){return abs(fract(x*scale+phase)*2.-1.);}
+void main(){
+ vec2 p=uv;float t=time*.055;float aspect=size.x/size.y;
+ vec3 col=mix(vec3(.014,.035,.075),vec3(.008,.014,.039),smoothstep(.0,.9,p.y));
+ col+=vec3(.023,.025,.070)*exp(-length((p-vec2(.7,.72))*vec2(.7,1.5))*3.);
+ // Several translucent auroral curtains, with narrow luminous lower edges.
+ for(int i=0;i<3;i++){
+  float k=float(i);float x=p.x*aspect;
+  float bowl=exp(-pow((p.x-.78)*4.4,2.));
+  float wave=.92-.18*bowl-.035*sin(p.x*8.+t)+.022*sin(p.x*17.+t*1.4)+.010*sin(p.x*36.+t*.6);
+  float side=smoothstep(.4,.65,p.x);
+  wave+=k<.5?0.:(k<1.5?mix(-.12,.13,side):-.045);
+  float d=p.y-wave;
+  float edge=exp(-pow(d/(.012+.003*k),2.));
+  float curtain=exp(-max(d,0.)*8.)*smoothstep(-.007,.025,d);
+  float streak=.75+.20*noise(vec2(x*25.+t,k+time*.011))+.05*noise(vec2(x*90.+t,k));
+  vec3 color=k<.5?vec3(.025,.49,.36):(k<1.5?vec3(.30,.065,.35):vec3(.025,.21,.42));
+  float weight=k<.5?(.38+.62*smoothstep(.45,.8,p.x)):1.;
+  col+=color*(edge*.75+curtain*.75)*streak*weight;
+ }
+ // Tiny distant stars, with a slow twinkle.
+ vec2 grid=p*vec2(aspect*360.,360.);vec2 cell=floor(grid);vec2 f=fract(grid)-.5;
+ float h=hash(cell);float star=exp(-dot(f,f)*120.)*step(.994,h);
+ col+=vec3(.55,.74,1.)*star*(.4+.6*pow(.5+.5*sin(time*.6+h*780.),2.))*smoothstep(.26,.5,p.y);
+ // Low polygonal snowy mountain ranges.
+ float edgeMountain=smoothstep(.13,.49,abs(p.x-.5));
+ float far=.302+edgeMountain*(.022+.060*ridge(p.x,5.2,.1)+.013*ridge(p.x,12.1,.25));
+ float near=.299+edgeMountain*(.008+.024*ridge(p.x,8.8,.6));
+ if(p.y<far)col=mix(vec3(.048,.087,.132),vec3(.090,.155,.218),smoothstep(far-.05,far,p.y));
+ if(p.y<near)col=vec3(.027,.059,.092)+vec3(.013,.024,.038)*ridge(p.x,15.,0.);
+ // Frozen lake, reflected color and a gentle pool beneath the tree.
+ if(p.y<.299){
+  float n=noise(vec2(p.x*24.,p.y*38.));
+  col=mix(vec3(.014,.033,.064),vec3(.038,.080,.119),p.y/.299);
+  col+=vec3(.018,.045,.060)*exp(-pow((p.x-.5)*3.2,2.))*(.3+n*.7);
+  col+=vec3(.010,.060,.055)*(.5+.5*sin(p.x*8.+p.y*31.+t))*pow(1.-p.y/.299,2.);
+  col+=vec3(.075,.021,.092)*exp(-pow((p.x-.78)*5.,2.))*exp(-p.y*9.);
+  float cracks=pow(1.-abs(sin(p.x*19.+noise(p*vec2(8.,15.))*3.+p.y*31.)),65.);
+  col-=vec3(.006,.009,.013)*cracks*(1.-smoothstep(.02,.29,p.y));
+  float shine=exp(-pow((p.x-.5)/(.035+(.299-p.y)*.8),2.))*(.65+.35*n);
+  col+=vec3(.040,.078,.11)*shine;
+ }
+ float vignette=1.-.38*pow(length((p-.5)*vec2(1.,.85)),1.4);
+ col*=vignette;col+=(hash(gl_FragCoord.xy)-.5)/380.;
+ gl_FragColor=vec4(col,1.);
+}`);
+bg.useProgram(skyProgram);
+const quad=bg.createBuffer();bg.bindBuffer(bg.ARRAY_BUFFER,quad);bg.bufferData(bg.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),bg.STATIC_DRAW);
+const bp=bg.getAttribLocation(skyProgram,'p');bg.enableVertexAttribArray(bp);bg.vertexAttribPointer(bp,2,bg.FLOAT,false,0,0);
+const btime=bg.getUniformLocation(skyProgram,'time'),bsize=bg.getUniformLocation(skyProgram,'size');
+const particleProgram=program(gl,`
+precision highp float;
+attribute vec3 position;attribute vec4 color;attribute vec3 detail;
+uniform float time,aspect,height,yaw,mobile,growth;uniform vec2 pointer;
+varying vec4 tint;
+void main(){
+ vec3 p=position;float kind=detail.y;float s=detail.z;float visibility=1.;
+ if(kind<1.5){
+  float h=clamp(position.y/3.82,0.,1.);
+  float birth=1.65+5.70*h;
+  float age=time-birth;
+  visibility=smoothstep(-.025,.12,age);
+  p.y+=.65*(1.-growth);
+  p.xz*=1.+pow(1.-growth,3.);
+  if(kind<.5){
+   p.xz*=1.+.055*exp(-max(age,0.)*3.);
+   float band=.5+.5*sin(position.y*24.+atan(position.z,position.x)*3.+sin(time*.4));
+   visibility*=.65+1.65*pow(band,3.);
+  }else{
+   p.y+=.70*smoothstep(1.65,1.95,birth)*(1.-smoothstep(2.2,3.1,birth))*(1.-smoothstep(3.,3.5,time));
+   visibility*=.85+1.3*exp(-pow((h-growth)/.025,2.));
+  }
+ }
+ if(kind>1.5&&kind<2.5)visibility=smoothstep(3.1,6.2,time);
+ if(kind>3.5){
+  p.xz*=.05+1.9*smoothstep(.35,1.1,time);
+  visibility=smoothstep(.25,.65,time)*(1.-smoothstep(1.25,1.7,time));
+ }
+ if(kind<.5){
+  p.x+=sin(time*.6+s*55.+p.y*8.)*.008;
+  p.z+=cos(time*.4+s*43.)*.008;
+ }
+ if(kind>2.5&&kind<3.5){
+  p.y=mod(position.y-time*(.09+s*.11)+2.,6.8)-1.3;
+  p.x+=sin(time*.21+s*88.)*(.08+s*.19);
+ }
+ float angle=kind<1.5?yaw:0.;
+ vec3 q=vec3(p.x*cos(angle)+p.z*sin(angle),p.y,-p.x*sin(angle)+p.z*cos(angle));
+ float depth=8.-q.z*.35;float focal=2.72;
+ gl_Position=vec4((q.x*focal/depth)/aspect,(q.y-2.05)*focal/depth+.08,0.,1.);
+ float shimmer=.60+.40*pow(.5+.5*sin(time*(1.2+s)+s*330.),5.);
+ float front=kind<1.5?(.4+.6*smoothstep(-1.3,1.3,q.z)):1.;
+ tint=vec4(color.rgb,color.a*front*(kind<.5?shimmer:1.)*visibility);
+ float scale=clamp(height/950.,.5,2.8);
+ gl_PointSize=clamp(detail.x*scale*(8./depth),1.,40.);
+}` ,`
+precision mediump float;varying vec4 tint;
+void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;
+ float glow=exp(-r*4.4)*.42+exp(-r*25.)*.8;
+ float alpha=tint.a*glow;
+ gl_FragColor=vec4(tint.rgb*alpha,alpha);
+}`);
+const data=[];
+function dot(x,y,z,r,g,b,a,size,kind,s=rand()){data.push(x,y,z,r,g,b,a,size,kind,s);}
+// A dense conical cloud, with fine layered branches instead of a solid cone.
+for(let i=0;i<58000;i++){
+ const h=rand(),angle=rand()*TAU;
+ const tier=.84+.16*Math.pow(.5+.5*Math.sin(h*103.),3);
+ const radius=2.05*Math.pow(1-h,.86)*tier*Math.pow(rand(),.23);
+ const y=h*3.82+(rand()-.5)*.032;
+ const tone=rand(),spark=rand();
+ dot(Math.cos(angle)*radius,y,Math.sin(angle)*radius,.57+tone*.36,.73+tone*.24,.91+tone*.09,.70+rand()*.65,spark>.997?7:1.4+rand()*2.3,0);
+}
+// Delicate sweeping branches add structure to the tree silhouette.
+for(let tier=0;tier<25;tier++){
+ const h=(tier+.5)/26,radius=2.05*Math.pow(1-h,.86);
+ for(let j=0;j<115;j++){
+  const a=j/115*TAU+tier*.72;
+  const r=radius*(.89+.09*Math.sin(a*5.+tier));
+  dot(Math.cos(a)*r,h*3.82+.05*Math.sin(a*3.+tier),Math.sin(a)*r,.55,.77,1.,.44,1.8,0);
+ }
+}
+// The continuous helix has a soft halo plus a very fine, bright white core.
+for(let i=0;i<6500;i++){
+ const h=i/6499,a=angleAtBirth(bornAt(h)),r=2.16*Math.pow(1-h,.91)+.024;
+ const jitter=(rand()-.5)*.008;
+ dot(Math.cos(a)*r,h*3.82+jitter,Math.sin(a)*r,.72,.89,1.,.88,i%3===0?5.9:2.1,1);
+}
+// Snow-covered light rings lying around the base of the tree.
+for(let i=0;i<4300;i++){
+ const a=rand()*TAU,ring=1+Math.floor(rand()*4),r=1.55+ring*.65+(rand()-.5)*.025;
+ dot(Math.cos(a)*r,-.075+(rand()-.5)*.012,Math.sin(a)*r*.45,.35,.63,.88,.19+rand()*.27,1.+rand()*1.5,2);
+}
+for(let i=0;i<1600;i++){
+ const a=rand()*TAU,r=Math.sqrt(rand())*4.3;
+ dot(Math.cos(a)*r,-.08+rand()*.025,Math.sin(a)*r*.45,.34,.58,.85,.12,1.3,2);
+}
+for(let i=0;i<950;i++){
+ const a=rand()*TAU,r=.57+(rand()-.5)*.017;
+ dot(Math.cos(a)*r,.28,Math.sin(a)*r*.4,.65,.82,1.,.48,1.3+rand(),4);
+}
+// Foreground flakes are larger and softer than the distant snow.
+for(let i=0;i<460;i++){
+ const z=rand()*5.-2.;
+ dot((rand()-.5)*14.,rand()*6.8-1.3,z,.75,.86,1.,.18+rand()*.32,1.3+Math.pow(rand(),5)*9.,3);
+}
+gl.useProgram(particleProgram);
+const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+for(const [name,count,offset] of [['position',3,0],['color',4,3],['detail',3,7]]){
+ const a=gl.getAttribLocation(particleProgram,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,count,gl.FLOAT,false,40,offset*4);
+}
+const uniforms={};for(const name of ['time','aspect','height','yaw','mobile','pointer','growth'])uniforms[name]=gl.getUniformLocation(particleProgram,name);
+gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.disable(gl.DEPTH_TEST);
+const ornaments=[];
+for(let i=0;i<27;i++){
+ const h=.10+rand()*.78,a=i*2.39996,r=2.05*Math.pow(1-h,.86)*.97;
+ ornaments.push({x:Math.cos(a)*r,y:h*3.82,z:Math.sin(a)*r,type:i%6===0?'snow':i%4===0?'bell':'ball',gold:i%3===0,phase:rand()*TAU});
+}
+// Bells distributed separately so gold ornaments remain visible in every view.
+for(let i=0;i<6;i++){
+ const h=.16+i*.13,a=i*1.9+.5,r=2.05*Math.pow(1-h,.86);
+ ornaments.push({x:Math.cos(a)*r,y:h*3.82,z:Math.sin(a)*r,type:'bell',phase:i});
+}
+let width=0,height=0,dpr=1,aspect=1,mobile=0,clock=0,last=performance.now();
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let paused=params.has('time')||reducedMotion;
+if(reducedMotion)clock=12;
+if(params.has('time'))clock=Number(params.get('time'))||0;
+if(params.has('clean'))document.body.classList.add('clean');
+const pointer={x:0,y:0,targetX:0,targetY:0};
+function resize(){
+ const bounds=$('scene').getBoundingClientRect();width=bounds.width;height=bounds.height;aspect=width/height;mobile=0;
+ dpr=Math.min(devicePixelRatio||1,2);
+ canvas.width=overlay.width=Math.round(width*dpr);canvas.height=overlay.height=Math.round(height*dpr);
+ sky.width=Math.round(width*Math.min(dpr,1.25));sky.height=Math.round(height*Math.min(dpr,1.25));
+ gl.viewport(0,0,canvas.width,canvas.height);bg.viewport(0,0,sky.width,sky.height);
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+function yawAt(t){return 0;}
+function project(x,y,z,yaw){
+ const qx=x*Math.cos(yaw)+z*Math.sin(yaw),qz=-x*Math.sin(yaw)+z*Math.cos(yaw),depth=8-qz*.35,focal=2.72;
+ return {x:width/2+qx*focal/depth*height/2,y:height/2-((y-2.05)*focal/depth+.08)*height/2,scale:height/950*8/depth,z:qz};
+}
+function halo(x,y,r,color,alpha=1){
+ const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'rgba(100,180,255,0)');
+ ctx.globalAlpha=alpha;ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);ctx.globalAlpha=1;
+}
+function ball(o,p){
+ const r=5.4*p.scale;
+ const g=ctx.createRadialGradient(p.x-r*.32,p.y-r*.38,r*.1,p.x,p.y,r);
+ g.addColorStop(0,o.gold?'#fff4bd':'#ffd7d8');g.addColorStop(.25,o.gold?'#ebc76d':'#ec737c');g.addColorStop(.7,o.gold?'#a47a2a':'#bb364f');g.addColorStop(1,o.gold?'#634e24':'#5c2037');
+ ctx.strokeStyle='#c6ac6c';ctx.lineWidth=Math.max(.5,p.scale*.7);ctx.beginPath();ctx.moveTo(p.x,p.y-r-8*p.scale);ctx.lineTo(p.x,p.y-r);ctx.stroke();
+ ctx.fillStyle='#d1b16e';ctx.fillRect(p.x-r*.30,p.y-r-2*p.scale,r*.6,2.3*p.scale);
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,r,0,TAU);ctx.fill();
+}
+function bell(p,t,phase){
+ const s=p.scale*1.12;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.sin(t*.8+phase)*.075);ctx.scale(s,s);
+ ctx.shadowColor='#e8be68';ctx.shadowBlur=5*s;ctx.strokeStyle='#e9c67d';ctx.lineWidth=.85;
+ ctx.beginPath();ctx.ellipse(0,-12,2.7,4.3,0,Math.PI,TAU);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(-9,10);ctx.bezierCurveTo(-5,2,-7,-10,0,-10);ctx.bezierCurveTo(7,-10,5,2,9,10);ctx.closePath();ctx.stroke();
+ ctx.fillStyle='#d4ad4b12';ctx.fill();
+ ctx.beginPath();ctx.ellipse(0,10,10,2.8,0,0,TAU);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(-2,-8);ctx.lineTo(-5,8);ctx.moveTo(2,-8);ctx.lineTo(5,8);ctx.stroke();
+ ctx.fillStyle='#e4c27d';ctx.beginPath();ctx.arc(0,12.1,1.6,0,TAU);ctx.fill();ctx.restore();
+}
+function snowflake(p,t,phase){
+ ctx.save();ctx.translate(p.x,p.y);ctx.rotate(t*.07+phase);ctx.scale(p.scale,p.scale);ctx.strokeStyle='#b8e9ff';ctx.lineWidth=.8;ctx.shadowColor='#8edcff';ctx.shadowBlur=5;
+ for(let j=0;j<6;j++){ctx.rotate(TAU/6);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-9);ctx.moveTo(0,-5);ctx.lineTo(-2.5,-7);ctx.moveTo(0,-5);ctx.lineTo(2.5,-7);ctx.stroke();}ctx.restore();
+}
+function starPositionAt(t){
+ const hover=[[0,.425,.705],[.5,.491,.602],[1,.515,.600],[1.5,.514,.625],[1.65,.5,.645]];
+ let a=hover[0],b=hover.at(-1);
+ for(let i=1;i<hover.length;i++){if(t<=hover[i][0]){a=hover[i-1];b=hover[i];break;}}
+ const blend=smooth(a[0],b[0],t);
+ const idle={x:width*(a[1]+(b[1]-a[1])*blend),y:height*(a[2]+(b[2]-a[2])*blend),scale:height/950,z:0};
+ if(t<BUILD_START)return idle;
+ const h=growthAt(t),angle=angleAtBirth(Math.min(t,BUILD_END));
+ const r=(2.16*Math.pow(1-h,.91)+.024)*(1.+Math.pow(1-h,3));
+ const settle=smooth(BUILD_END,7.95,t);
+ const head=project(Math.cos(angle)*r*(1-settle),3.82*h+.65*(1-h)+launchHop(t)+.16*settle,Math.sin(angle)*r*(1-settle),0);
+ const enter=smooth(BUILD_START,1.85,t);
+ return {...head,x:idle.x+(head.x-idle.x)*enter,y:idle.y+(head.y-idle.y)*enter};
+}
+function star(t){
+ const p=starPositionAt(t),h=growthAt(t),radius=height*(.05-.020*h),pulse=.90+.10*Math.sin(t*1.5);
+ const flare=smooth(7.65,8.12,t);
+ halo(p.x,p.y,radius*3.4,'rgba(111,194,255,.12)',pulse);
+ ctx.save();ctx.translate(p.x,p.y);ctx.rotate(.025*Math.sin(t*.75));
+ for(let j=0;j<8;j++){
+  const a=j*Math.PI/4,outer=radius*(j%2===0?2.3+2.2*flare:1.6+1.2*flare),inner=radius*.055;
+  const g=ctx.createLinearGradient(0,0,Math.sin(a)*outer,-Math.cos(a)*outer);g.addColorStop(0,'rgba(231,250,255,.9)');g.addColorStop(1,'rgba(126,192,255,0)');ctx.fillStyle=g;
+  ctx.beginPath();ctx.moveTo(Math.cos(a)*inner,Math.sin(a)*inner);ctx.lineTo(Math.sin(a)*outer,-Math.cos(a)*outer);ctx.lineTo(-Math.cos(a)*inner,-Math.sin(a)*inner);ctx.closePath();ctx.fill();
+ }
+ const vertices=[];
+ for(let i=0;i<10;i++){const a=-Math.PI/2+i*TAU/10,r=radius*(i%2?.43:1);vertices.push({x:Math.cos(a)*r,y:Math.sin(a)*r});}
+ ctx.shadowColor='#c3f1ff';ctx.shadowBlur=radius*.35;ctx.fillStyle='#b9dfeacc';ctx.beginPath();vertices.forEach(v=>ctx.lineTo(v.x,v.y));ctx.closePath();ctx.fill();ctx.shadowBlur=0;
+ for(let i=0;i<10;i++){
+  const a=vertices[i],b=vertices[(i+1)%10],g=ctx.createLinearGradient(0,0,a.x,a.y);
+  g.addColorStop(0,i%2?'#ecfbffed':'#79aabce0');g.addColorStop(1,i%2?'#93bccdda':'#f5ffffee');ctx.fillStyle=g;
+  ctx.beginPath();ctx.moveTo(0,-radius*.04);ctx.lineTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#d7f5ff88';ctx.lineWidth=height/1800;ctx.stroke();
+ }
+ ctx.strokeStyle='#efffffd6';ctx.lineWidth=height/1200;ctx.beginPath();vertices.forEach(v=>ctx.lineTo(v.x,v.y));ctx.closePath();ctx.stroke();ctx.restore();
+}
+const codeColumn=`# Gather a small light from the dark.
+def ember(speed, angle, age):
+    reach = 1 - exp(-1.6 * age)
+    x = speed * cos(angle) * reach
+    y = speed * sin(angle) * reach
+    return x, y + 0.14 * age ** 2
+
+def bloom(distance, radius):
+    falloff = distance / radius
+    return exp(-falloff ** 2)
+
+def starlight(angle, time):
+    pulse = 0.86 + 0.14 * cos(time)
+    rays = abs(cos(4 * angle))
+    return pulse * rays ** 12
+
+def garland(height, time):
+    turn = 10 * pi * height
+    phase = turn + time * 0.25
+    radius = 1 - height
+    return radius * cos(phase), height
+
+def snowflake(index, time, height):
+    drift = sin(index + time * 0.18)
+    fall = (index + time * 0.03) % 1
+    return drift, height * fall
+
+def shimmer(seed, time):
+    wave = 0.5 + 0.5 * sin(seed * time)
+    return 0.2 + 0.8 * wave ** 6
+
+def ripple(angle, time):
+    return 1 + 0.02 * sin(3 * angle + time)
+
+# A quiet sky for the winter lights.`.split('\n');
+function drawCode(t){
+ const fontSize=height*.0113,line=fontSize*1.85;
+ ctx.save();ctx.beginPath();ctx.rect(0,height*.07,width*.26,height*.73);ctx.clip();
+ ctx.fillStyle='rgba(153,185,213,.27)';ctx.font=`${fontSize}px Consolas, monospace`;
+ codeColumn.forEach((text,i)=>ctx.fillText(text,width*.032,height*.15+i*line-t*height*.0024));ctx.restore();
+}
+function drawDedication(t){
+ const opacity=smooth(9.45,10.65,t);
+ if(opacity<=0)return;
+ ctx.save();
+ ctx.globalAlpha=opacity;
+ ctx.textBaseline='middle';
+ ctx.fillStyle='#e4f3fa';
+ ctx.shadowColor='rgba(142,207,255,.65)';
+ ctx.shadowBlur=height*.014;
+ const chinese='"KaiTi", "STKaiti", "FangSong", "Microsoft YaHei", serif';
+ ctx.textAlign='center';
+ ctx.font=`${height*.046}px ${chinese}`;
+ ctx.fillText('祝愿',width*.805,height*.335);
+ ctx.font=`${height*.055}px ${chinese}`;
+ ctx.fillText('雯宝 万事顺意',width*.805,height*.425);
+ ctx.textAlign='right';
+ ctx.font=`${height*.032}px "Segoe Script", ${chinese}`;
+ ctx.fillText('——Yonder',width*.945,height*.515);
+ ctx.restore();
+}
+function drawOverlay(t){
+ ctx.clearRect(0,0,width,height);
+ drawCode(t);
+ const yaw=yawAt(t);
+ const list=ornaments.map(o=>({o,p:project(o.x,o.y,o.z,yaw)})).sort((a,b)=>a.p.z-b.p.z);
+ for(const {o,p} of list){
+  const reveal=smooth(8.02+(o.phase%1)*.18,8.78+(o.phase%1)*.18,t);
+  if(reveal<=0)continue;
+  ctx.save();ctx.globalAlpha=(p.z<-.2?.25:.88)*reveal;
+  if(o.type==='ball')ball(o,p);else if(o.type==='bell')bell(p,t,o.phase);else snowflake(p,t,o.phase);
+  ctx.restore();
+ }
+ star(t);
+ drawDedication(t);
+ // The original greeting fades in only after the tree has been completed.
+ const greeting=smooth(8.45,9.35,t);
+ if(greeting<=0)return;
+ const fontSize=Math.min(height*.12,width*.13);
+ ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`italic ${fontSize}px "Edwardian Script ITC", "Monotype Corsiva", "Segoe Script", "Brush Script MT", cursive`;
+ const maxWidth=width*.85,measured=ctx.measureText('Merry Christmas').width;
+ if(measured>maxWidth)ctx.font=ctx.font.replace(`${fontSize}px`,`${fontSize*maxWidth/measured}px`);
+ ctx.globalAlpha=greeting;ctx.shadowColor='#8ecfff';ctx.shadowBlur=15;ctx.fillStyle='#e4f3fa';ctx.fillText('Merry Christmas',width/2,height*.92);ctx.restore();
+}
+function render(t){
+ bg.useProgram(skyProgram);bg.uniform1f(btime,t);bg.uniform2f(bsize,width,height);bg.drawArrays(bg.TRIANGLES,0,6);
+ gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(particleProgram);
+ gl.uniform1f(uniforms.time,t);gl.uniform1f(uniforms.aspect,aspect);gl.uniform1f(uniforms.height,canvas.height);gl.uniform1f(uniforms.yaw,yawAt(t));gl.uniform1f(uniforms.mobile,mobile);gl.uniform2f(uniforms.pointer,pointer.x,pointer.y);gl.uniform1f(uniforms.growth,growthAt(t));
+ gl.drawArrays(gl.POINTS,0,data.length/10);drawOverlay(t);
+ $('seek').value=String(t);$('timecode').textContent=`0:${String(Math.floor(t)).padStart(2,'0')} / 0:20`;
+}
+function syncPause(){$('pause').textContent=paused?'播放':'暂停';$('pause').setAttribute('aria-pressed',String(paused));}
+$('pause').addEventListener('click',()=>{paused=!paused;syncPause();});
+$('restart').addEventListener('click',()=>{clock=0;paused=false;last=performance.now();syncPause();render(clock);});
+$('seek').addEventListener('input',e=>{clock=Number(e.target.value);last=performance.now();render(clock);});
+$('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('scene').requestFullscreen();}catch{}});
+document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'退出全屏':'全屏';});
+$('save').addEventListener('click',()=>{
+ render(clock);const output=document.createElement('canvas');output.width=canvas.width;output.height=canvas.height;const c=output.getContext('2d');
+ c.drawImage(sky,0,0,output.width,output.height);c.drawImage(canvas,0,0);c.drawImage(overlay,0,0);
+ output.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Merry-Christmas.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);},'image/png');
+});
+addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();paused=!paused;syncPause();}});
+addEventListener('pointermove',e=>{pointer.targetX=(e.clientX/width-.5)*2;pointer.targetY=(e.clientY/height-.5)*2;});
+addEventListener('pointerout',e=>{if(!e.relatedTarget)pointer.targetX=pointer.targetY=0;});
+addEventListener('resize',resize);
+document.addEventListener('visibilitychange',()=>{last=performance.now();});
+function frame(now){
+ const dt=(now-last)/1000;last=now;if(!paused&&!document.hidden)clock=(clock+dt)%DURATION;
+ pointer.x+=(pointer.targetX-pointer.x)*.04;pointer.y+=(pointer.targetY-pointer.y)*.04;
+ if(!document.hidden)render(clock);requestAnimationFrame(frame);
+}
+window.christmasDebug={renderAt(t){clock=Math.max(0,Math.min(DURATION,t));paused=true;syncPause();render(clock);},getState(){const star=starPositionAt(clock);return {...track(clock),duration:DURATION,paused,particles:data.length/10,width,height,star:{x:star.x/width,y:star.y/height},webglError:gl.getError(),backgroundError:bg.getError()};}};
+resize();syncPause();render(clock);requestAnimationFrame(frame);
+})();
+</script>
 </body>
 </html>
+
