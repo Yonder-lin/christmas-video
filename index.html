@@ -7,27 +7,21 @@
 <title>给雯宝的圣诞祝福 · Yonder</title>
 <meta name="description" content="极光下，一颗星星点亮银白粒子圣诞树。祝愿雯宝万事顺意。——Yonder">
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#e5efff;font-family:"Segoe UI","Microsoft YaHei",sans-serif}#scene{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,177.777778vh);height:min(100vh,56.25vw);isolation:isolate;background:#030916}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#ornaments{pointer-events:none}.tools{position:absolute;bottom:12px;left:20px;right:20px;display:flex;align-items:center;gap:8px;opacity:0;transition:opacity .25s;z-index:3}#scene:hover .tools,.tools:focus-within{opacity:1}button{border:1px solid #c2ddff30;border-radius:24px;background:#071225c9;color:#d8ebff;font:inherit;font-size:14px;cursor:pointer;padding:8px 13px;white-space:nowrap}button:hover{background:#203554e6;border-color:#c2ddff66}button:focus-visible,input:focus-visible{outline:2px solid #b8dfff;outline-offset:4px}#seek{flex:1;min-width:35px;accent-color:#d4eeff;cursor:pointer}#timecode{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #000}#message{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;background:#050d1e;padding:30px;z-index:5;font-size:18px;line-height:1.9}body.clean .tools{display:none}.tools [hidden]{display:none}@media(hover:none){.tools{opacity:.7}}@media(max-width:600px){.tools{bottom:5px;left:6px;right:6px;gap:4px}button{font-size:11px;padding:5px 7px}#save,#fullscreen{display:none}#timecode{font-size:10px}}
-</style>
-<style>
-#sound{position:fixed;right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));z-index:8;font-size:14px;backdrop-filter:blur(10px)}body.clean #sound{display:none}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#e5efff;font-family:"Segoe UI","Microsoft YaHei",sans-serif}
+#scene{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,177.777778vh);height:min(100vh,56.25vw);isolation:isolate;background:#030916}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#ornaments{pointer-events:none}
+#message{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;background:#050d1e;padding:30px;z-index:5;font-size:18px;line-height:1.9}
+#sound-hint{position:fixed;left:0;right:0;bottom:max(24px,env(safe-area-inset-bottom));margin:0;text-align:center;color:#c7ddef;font-size:14px;pointer-events:none;text-shadow:0 1px 8px #000;z-index:8}body.clean #sound-hint{display:none}
 </style>
 </head>
 <body>
-<audio id="music" src="soundtrack.m4a" preload="metadata"></audio>
-<button id="sound" type="button" aria-pressed="false">开启声音</button>
+<audio id="music" src="soundtrack.m4a" preload="auto" autoplay></audio>
+<p id="sound-hint" hidden role="status">轻触画面开启声音</p>
 <main id="scene" aria-label="极光夜空下，银蓝色粒子圣诞树缓缓旋转，螺旋灯带闪烁，雪花飘落。">
 <canvas id="sky" aria-hidden="true"></canvas>
 <canvas id="particles" aria-hidden="true"></canvas>
 <canvas id="ornaments" aria-hidden="true"></canvas>
-<nav class="tools" aria-label="动画控制">
-<button id="restart" type="button">重播</button>
-<button id="pause" type="button" aria-pressed="false">暂停</button>
-<input hidden id="seek" type="range" min="0" max="20.01" step="0.01" value="0" aria-label="动画时间轴，单位秒">
-<output hidden id="timecode">0:00 / 0:20</output>
-<button hidden id="save" type="button">保存画面</button>
-<button id="fullscreen" type="button">全屏</button>
-</nav>
+
 <div id="message" role="alert"></div>
 </main>
 <script>
@@ -405,45 +399,34 @@ function render(t){
  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(particleProgram);
  gl.uniform1f(uniforms.time,t);gl.uniform1f(uniforms.aspect,aspect);gl.uniform1f(uniforms.height,canvas.height);gl.uniform1f(uniforms.yaw,yawAt(t));gl.uniform1f(uniforms.mobile,mobile);gl.uniform2f(uniforms.pointer,pointer.x,pointer.y);gl.uniform1f(uniforms.growth,growthAt(t));
  gl.drawArrays(gl.POINTS,0,data.length/10);drawOverlay(t);
- $('seek').value=String(t);$('timecode').textContent=`0:${String(Math.floor(t)).padStart(2,'0')} / 0:20`;
 }
-const music=$('music'),soundButton=$('sound');
-let soundWanted=true;
-function soundLabel(){soundButton.textContent=soundWanted?'关闭声音':'开启声音';soundButton.setAttribute('aria-pressed',String(soundWanted));}
+const music=$('music'),soundHint=$('sound-hint');
+let soundBlocked=false;
 function syncSound(){
- if(!soundWanted||paused||document.hidden){music.pause();soundLabel();return;}
+ if(paused||document.hidden){music.pause();soundHint.hidden=true;return;}
  if(music.readyState>0&&Math.abs(music.currentTime-clock)>.35)music.currentTime=Math.min(clock,music.duration||DURATION);
  const attempt=music.play();
- if(attempt)attempt.then(soundLabel).catch(error=>{if(error.name==='AbortError')return;soundWanted=false;music.pause();soundLabel();});
- soundLabel();
+ if(attempt)attempt.then(()=>{soundBlocked=false;soundHint.hidden=true;}).catch(error=>{
+  if(error.name==='NotAllowedError'){soundBlocked=true;soundHint.hidden=paused||document.hidden;}
+ });
 }
-music.addEventListener('loadedmetadata',()=>{if(!paused&&soundWanted)syncSound();});
-soundButton.addEventListener('click',()=>{soundWanted=!soundWanted;syncSound();});
-function syncPause(){$('pause').textContent=paused?'播放':'暂停';$('pause').setAttribute('aria-pressed',String(paused));syncSound();}
-$('pause').addEventListener('click',()=>{paused=!paused;syncPause();});
-$('restart').addEventListener('click',()=>{clock=0;paused=false;last=performance.now();syncPause();render(clock);});
-$('seek').addEventListener('input',e=>{clock=Number(e.target.value);last=performance.now();syncSound();render(clock);});
-$('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('scene').requestFullscreen();}catch{}});
-document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'退出全屏':'全屏';});
-$('save').addEventListener('click',()=>{
- render(clock);const output=document.createElement('canvas');output.width=canvas.width;output.height=canvas.height;const c=output.getContext('2d');
- c.drawImage(sky,0,0,output.width,output.height);c.drawImage(canvas,0,0);c.drawImage(overlay,0,0);
- output.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Merry-Christmas.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);},'image/png');
-});
-addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();paused=!paused;syncPause();}});
-addEventListener('pointermove',e=>{pointer.targetX=(e.clientX/width-.5)*2;pointer.targetY=(e.clientY/height-.5)*2;});
-addEventListener('pointerout',e=>{if(!e.relatedTarget)pointer.targetX=pointer.targetY=0;});
-addEventListener('resize',resize);
+music.addEventListener('loadedmetadata',()=>{if(!paused)syncSound();});
+music.addEventListener('playing',()=>{soundBlocked=false;soundHint.hidden=true;});
+function unlockSound(){if(soundBlocked&&!paused)syncSound();}
+document.addEventListener('pointerdown',unlockSound);
+document.addEventListener('keydown',unlockSound);
+addEventListener('resize',()=>{resize();render(clock);});
 document.addEventListener('visibilitychange',()=>{last=performance.now();syncSound();});
 function frame(now){
- const dt=(now-last)/1000;last=now;if(!paused&&!document.hidden){const previous=clock;clock=(clock+dt)%DURATION;if(clock<previous){if(music.readyState>0)music.currentTime=clock;syncSound();}}
- pointer.x+=(pointer.targetX-pointer.x)*.04;pointer.y+=(pointer.targetY-pointer.y)*.04;
- if(!document.hidden)render(clock);requestAnimationFrame(frame);
+ const wasPlaying=!paused;
+ const dt=(now-last)/1000;last=now;
+ if(!paused&&!document.hidden){clock=Math.min(DURATION,clock+dt);if(clock>=DURATION){paused=true;syncSound();}}
+ if(!document.hidden&&wasPlaying)render(clock);
+ requestAnimationFrame(frame);
 }
-window.christmasDebug={renderAt(t){clock=Math.max(0,Math.min(DURATION,t));paused=true;syncPause();render(clock);},getState(){const star=starPositionAt(clock);return {...track(clock),duration:DURATION,paused,particles:data.length/10,width,height,star:{x:star.x/width,y:star.y/height},webglError:gl.getError(),backgroundError:bg.getError()};}};
-resize();syncPause();render(clock);requestAnimationFrame(frame);
+window.christmasDebug={renderAt(t){clock=Math.max(0,Math.min(DURATION,t));paused=true;syncSound();render(clock);},getState(){const star=starPositionAt(clock);return {...track(clock),duration:DURATION,paused,particles:data.length/10,width,height,star:{x:star.x/width,y:star.y/height},webglError:gl.getError(),backgroundError:bg.getError()};}};
+resize();syncSound();render(clock);requestAnimationFrame(frame);
 })();
 </script>
 </body>
 </html>
-
